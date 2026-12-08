@@ -47,8 +47,11 @@ export const generateEntity = (<T, TResult, TReturn = EntityGeneratorValues<T, T
         }
       }
 
-      newEntity = onCreate(newEntity, currentEntity);
-      newEntity = onYield(newEntity, currentEntity);
+      // 上面有 `promise`，不能直接用 `currentEntity`
+      const { value: oldEntity } = store;
+
+      newEntity = onCreate(newEntity, oldEntity);
+      newEntity = onYield(newEntity, oldEntity);
 
       store.setValue(newEntity);
     }
