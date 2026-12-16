@@ -1,6 +1,6 @@
 import { generateEntity } from '.';
 import { describe, expect, jest, test } from '@jest/globals';
-import { AsyncEntityGenerator, EntityGenerator } from '@/types';
+import { AsyncEntityCallbackGenerator, AsyncEntityGenerator, EntityGenerator } from '@/types';
 
 const reducer = function* (): EntityGenerator<number, string> {
   const newEntity1 = yield 1;
@@ -18,8 +18,10 @@ const reducerAsync = async function* (): AsyncEntityGenerator<number, string> {
   return 'xyz' + newEntity2;
 };
 
-const reducerWithYieldFn = function* (entity: number): EntityGenerator<number, number> {
-  yield (currentEntity = entity): number => {
+const reducerWithYieldCallback = function* (entity: number): EntityGenerator<number, number> {
+  void entity;
+
+  yield (currentEntity): number => {
     return currentEntity + 10;
   };
 
@@ -30,10 +32,11 @@ const reducerWithYieldFn = function* (entity: number): EntityGenerator<number, n
   return yield newEntity + 1000;
 };
 
-const reducerWithYieldFnAsync = async function* (entity: number): AsyncEntityGenerator<number, number> {
+const reducerWithYieldAsyncCallback = async function* (entity: number): AsyncEntityGenerator<number, number> {
+  void entity;
   await Promise.resolve(null);
 
-  yield (currentEntity = entity): number => {
+  yield (currentEntity): number => {
     return currentEntity + 10;
   };
 
@@ -47,187 +50,341 @@ const reducerWithYieldFnAsync = async function* (entity: number): AsyncEntityGen
 };
 
 const reducerWithYieldIterator = function* (entity: number): EntityGenerator<number, number> {
-  const value = yield* reducerWithYieldFn(entity + 50);
+  const newEntity = yield entity + 50;
+  const value = yield* reducerWithYieldCallback(newEntity);
 
   return value + 500;
 };
 
+const reducerWithYieldSyncGeneratorCallback = function* (entity: number): EntityGenerator<number, number> {
+  yield entity + 50;
+
+  yield function* (currentEntity: number): EntityGenerator<number, void> {
+    const e = yield currentEntity + 100;
+
+    yield e + 100;
+  };
+
+  const newEntity = yield function* (currentEntity: number): EntityGenerator<number, void> {
+    const e = yield currentEntity + 1000;
+
+    yield e + 1000;
+  };
+
+  return newEntity + 500;
+};
+
+const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
+  entity: number,
+): AsyncEntityCallbackGenerator<number, number> {
+  // 这里是同步
+  yield entity + 1;
+
+  let newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
+    // 这里是异步
+    const e = yield currentEntity + 2;
+
+    // 这里是异步
+    yield e + 3;
+  };
+
+  // 这里是异步，因为紧跟着 `yield async`
+  newEntity = yield newEntity + 4;
+
+  // 这里是同步
+  yield newEntity + 5;
+
+  yield function* (currentEntity: number): EntityGenerator<number, void> {
+    // 这里是同步
+    const e = yield currentEntity + 6;
+
+    // 这里是同步
+    yield e + 7;
+  };
+
+  newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
+    // 这里是异步
+    const e = yield currentEntity + 8;
+
+    // 这里是异步
+    yield e + 9;
+  };
+
+  return newEntity + 10;
+};
+
+const reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator = async function* (
+  entity: number,
+): AsyncEntityGenerator<number, number> {
+  yield entity + 1;
+
+  let newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
+    const e = yield currentEntity + 2;
+
+    yield e + 3;
+  };
+
+  newEntity = yield newEntity + 4;
+  yield newEntity + 5;
+
+  yield function* (currentEntity: number): EntityGenerator<number, void> {
+    // 这里是异步，因为外面是异步进来的
+    let e = yield currentEntity + 6;
+
+    // 这里是同步
+    e = yield e + 7;
+    // 这里是同步
+    yield e + 8;
+  };
+
+  newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
+    const e = yield currentEntity + 9;
+
+    yield e + 10;
+  };
+
+  return newEntity + 11;
+};
+
 describe('generateEntity', (): void => {
-  describe('values', (): void => {
-    test('`values` type should be `array` with sync mode', (): void => {
-      const gen = reducer();
-      const values = generateEntity(gen);
+  test('`values` type should be `array` with sync mode', (): void => {
+    const gen = reducer();
+    const values = generateEntity(1, gen);
 
-      expect(Array.isArray(values)).toBe(true);
-    });
-
-    test('`values` type should be `array` with async mode', (): void => {
-      const gen = reducerAsync();
-      const promise = generateEntity(gen);
-
-      expect(promise instanceof Promise).toBe(true);
-    });
+    expect(Array.isArray(values)).toBe(true);
   });
 
-  describe('values.length', (): void => {
-    test('`values.length` should be `2` with sync mode', (): void => {
-      const gen = reducer();
-      const values = generateEntity(gen);
+  test('`values` type should be `array` with async mode', (): void => {
+    const gen = reducerAsync();
+    const promise = generateEntity(1, gen);
 
-      expect(values).toHaveLength(2);
-    });
-
-    test('`values.length` should be `2` with async mode', async (): Promise<void> => {
-      const gen = reducerAsync();
-      const values = await generateEntity(gen);
-
-      expect(values).toHaveLength(2);
-    });
+    expect(promise instanceof Promise).toBe(true);
   });
 
-  describe('entity', (): void => {
-    test('check `entity` with sync mode', (): void => {
-      const gen = reducer();
-      const [entity] = generateEntity(gen);
+  test('`values.length` should be `2` with sync mode', (): void => {
+    const gen = reducer();
+    const values = generateEntity(1, gen);
 
-      expect(entity).toBe(2);
-    });
-
-    test('check `entity` with async mode', async (): Promise<void> => {
-      const gen = reducerAsync();
-      const [entity] = await generateEntity(gen);
-
-      expect(entity).toBe(2);
-    });
-
-    test('check `entity` after yield entity callbacks with sync mode', (): void => {
-      const gen = reducerWithYieldFn(1);
-      const [entity] = generateEntity(gen);
-
-      expect(entity).toBe(1111);
-    });
-
-    test('check `entity` after yield entity callbacks with async mode', async (): Promise<void> => {
-      const gen = reducerWithYieldFnAsync(1);
-      const [entity] = await generateEntity(gen);
-
-      expect(entity).toBe(1111);
-    });
-
-    test('check `entity` with yield* mode', (): void => {
-      const gen = reducerWithYieldIterator(1);
-      const [entity] = generateEntity(gen);
-
-      expect(entity).toBe(1161);
-    });
+    expect(values).toHaveLength(2);
   });
 
-  describe('result', (): void => {
-    test('check `result` with sync mode', (): void => {
-      const gen = reducer();
-      const [, result] = generateEntity(gen);
+  test('`values.length` should be `2` with async mode', async (): Promise<void> => {
+    const gen = reducerAsync();
+    const values = await generateEntity(1, gen);
 
-      expect(result).toBe('xyz2');
-    });
-
-    test('check `result` with async mode', async (): Promise<void> => {
-      const gen = reducerAsync();
-      const [, result] = await generateEntity(gen);
-
-      expect(result).toBe('xyz2');
-    });
-
-    test('check `result` after yield entity callbacks with sync mode', (): void => {
-      const gen = reducerWithYieldFn(1);
-      const [entity, result] = generateEntity(gen);
-
-      expect(result).toBe(entity);
-    });
-
-    test('check `result` after yield async entity callbacks with async mode', async (): Promise<void> => {
-      const gen = reducerWithYieldFnAsync(1);
-      const [entity, result] = await generateEntity(gen);
-
-      expect(result).toBe(entity);
-    });
-
-    test('check `result` with yield* mode', (): void => {
-      const gen = reducerWithYieldIterator(1);
-      const [, result] = generateEntity(gen);
-
-      expect(result).toBe(1661);
-    });
+    expect(values).toHaveLength(2);
   });
 
-  describe('options.onCreate', (): void => {
-    test('`options.onCreate` should work with sync mode', (): void => {
-      const onCreate = jest.fn((currentEntity: number, oldEntity?: number): number => {
-        void oldEntity;
-        return currentEntity + 5;
-      });
+  test('check `values` with sync mode', (): void => {
+    const gen = reducer();
+    const [entity, result] = generateEntity(1, gen);
 
-      const gen = reducerWithYieldFn(1);
-      const [entity, result] = generateEntity(gen, { onCreate });
-
-      expect(entity).toBe(1126);
-      expect(entity).toBe(result);
-      expect(onCreate).toHaveBeenCalledTimes(3);
-      expect(onCreate).toHaveBeenNthCalledWith(1, 11, void 0);
-      expect(onCreate).toHaveBeenNthCalledWith(2, 116, 16);
-      expect(onCreate).toHaveBeenNthCalledWith(3, 1121, 121);
-    });
-
-    test('`options.onCreate` should work with async mode', async (): Promise<void> => {
-      const onCreate = jest.fn((currentEntity: number, oldEntity?: number): number => {
-        void oldEntity;
-        return currentEntity + 5;
-      });
-
-      const gen = reducerWithYieldFnAsync(1);
-      const [entity, result] = await generateEntity(gen, { onCreate });
-
-      expect(entity).toBe(1126);
-      expect(entity).toBe(result);
-      expect(onCreate).toHaveBeenCalledTimes(3);
-      expect(onCreate).toHaveBeenNthCalledWith(1, 11, void 0);
-      expect(onCreate).toHaveBeenNthCalledWith(2, 116, 16);
-      expect(onCreate).toHaveBeenNthCalledWith(3, 1121, 121);
-    });
+    expect(entity).toBe(2);
+    expect(result).toBe('xyz2');
   });
 
-  describe('options.onYield', (): void => {
-    test('`options.onYield` should work with sync mode', (): void => {
-      const onYield = jest.fn((currentEntity: number, oldEntity?: number): number => {
-        void oldEntity;
-        return currentEntity + 5;
-      });
+  test('check `values` with async mode', async (): Promise<void> => {
+    const gen = reducerAsync();
+    const [entity, result] = await generateEntity(1, gen);
 
-      const gen = reducerWithYieldFn(1);
-      const [entity, result] = generateEntity(gen, { onYield });
+    expect(entity).toBe(2);
+    expect(result).toBe('xyz2');
+  });
 
-      expect(entity).toBe(1126);
-      expect(entity).toBe(result);
-      expect(onYield).toHaveBeenCalledTimes(3);
-      expect(onYield).toHaveBeenNthCalledWith(1, 11, void 0);
-      expect(onYield).toHaveBeenNthCalledWith(2, 116, 16);
-      expect(onYield).toHaveBeenNthCalledWith(3, 1121, 121);
+  test('check `values` after yield entity callback with sync mode', (): void => {
+    const gen = reducerWithYieldCallback(1);
+    const [entity, result] = generateEntity(1, gen);
+
+    expect(entity).toBe(1111);
+    expect(result).toBe(1111);
+  });
+
+  test('check `values` after yield async entity callback with async mode', async (): Promise<void> => {
+    const gen = reducerWithYieldCallback(1);
+    const [entity, result] = await generateEntity(1, gen);
+
+    expect(entity).toBe(1111);
+    expect(result).toBe(1111);
+  });
+
+  test('check `values` with yield* mode', (): void => {
+    const gen = reducerWithYieldIterator(1);
+    const [entity, result] = generateEntity(1, gen);
+
+    expect(entity).toBe(1161);
+    expect(result).toBe(1661);
+  });
+
+  test('check `values` with yield sync generator callback', (): void => {
+    const gen = reducerWithYieldSyncGeneratorCallback(1);
+    const [entity, result] = generateEntity(1, gen);
+
+    expect(entity).toBe(2251);
+    expect(result).toBe(2751);
+  });
+
+  test('check `values` with yield async entity generator callback in sync generator', async (): Promise<void> => {
+    let resetPromise: Promise<void> | null = null;
+    let isAfterAsync = false;
+
+    const gen = reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator(1);
+
+    const resetAsyncTag = async (): Promise<void> => {
+      if (resetPromise !== null) {
+        return;
+      }
+
+      isAfterAsync = false;
+
+      resetPromise = Promise.resolve();
+
+      await resetPromise;
+
+      resetPromise = null;
+      isAfterAsync = true;
+    };
+
+    const onYield = jest.fn((value: number, isAsync: boolean): void => {
+      void value;
+      void isAsync;
     });
 
-    test('`options.onYield` should work with async mode', async (): Promise<void> => {
-      const onYield = jest.fn((currentEntity: number, oldEntity?: number): number => {
-        void oldEntity;
-        return currentEntity + 5;
-      });
-
-      const gen = reducerWithYieldFnAsync(1);
-      const [entity, result] = await generateEntity(gen, { onYield });
-
-      expect(entity).toBe(1126);
-      expect(entity).toBe(result);
-      expect(onYield).toHaveBeenCalledTimes(3);
-      expect(onYield).toHaveBeenNthCalledWith(1, 11, void 0);
-      expect(onYield).toHaveBeenNthCalledWith(2, 116, 16);
-      expect(onYield).toHaveBeenNthCalledWith(3, 1121, 121);
+    const [entity, result] = await generateEntity(1, gen, {
+      onYield(newEntity: number): number {
+        onYield(newEntity, isAfterAsync);
+        resetAsyncTag();
+        return newEntity;
+      },
     });
+
+    expect(onYield).toHaveBeenCalledTimes(9);
+    expect(onYield).toHaveBeenNthCalledWith(1, 2, false);
+    expect(onYield).toHaveBeenNthCalledWith(2, 4, true);
+    expect(onYield).toHaveBeenNthCalledWith(3, 7, true);
+    expect(onYield).toHaveBeenNthCalledWith(4, 11, true);
+    expect(onYield).toHaveBeenNthCalledWith(5, 16, false);
+    expect(onYield).toHaveBeenNthCalledWith(6, 22, false);
+    expect(onYield).toHaveBeenNthCalledWith(7, 29, false);
+    expect(onYield).toHaveBeenNthCalledWith(8, 37, true);
+    expect(onYield).toHaveBeenNthCalledWith(9, 46, true);
+    expect(entity).toBe(46);
+    expect(result).toBe(56);
+  });
+
+  test('check `values` with yield async entity generator callback in async generator', async (): Promise<void> => {
+    let resetPromise: Promise<void> | null = null;
+    let isAfterAsync = true;
+
+    const gen = reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator(1);
+
+    const resetAsyncTag = async (): Promise<void> => {
+      if (resetPromise !== null) {
+        return;
+      }
+
+      isAfterAsync = false;
+
+      resetPromise = Promise.resolve();
+
+      await resetPromise;
+
+      resetPromise = null;
+      isAfterAsync = true;
+    };
+
+    const onYield = jest.fn((value: number, isAsync: boolean): void => {
+      void value;
+      void isAsync;
+    });
+
+    const [entity, result] = await generateEntity(1, gen, {
+      onYield(newEntity: number): number {
+        onYield(newEntity, isAfterAsync);
+        resetAsyncTag();
+        return newEntity;
+      },
+    });
+
+    expect(onYield).toHaveBeenCalledTimes(10);
+    expect(onYield).toHaveBeenNthCalledWith(1, 2, true);
+    expect(onYield).toHaveBeenNthCalledWith(2, 4, true);
+    expect(onYield).toHaveBeenNthCalledWith(3, 7, true);
+    expect(onYield).toHaveBeenNthCalledWith(4, 11, true);
+    expect(onYield).toHaveBeenNthCalledWith(5, 16, true);
+    expect(onYield).toHaveBeenNthCalledWith(6, 22, true);
+    expect(onYield).toHaveBeenNthCalledWith(7, 29, false);
+    expect(onYield).toHaveBeenNthCalledWith(8, 37, false);
+    expect(onYield).toHaveBeenNthCalledWith(9, 46, true);
+    expect(onYield).toHaveBeenNthCalledWith(10, 56, true);
+    expect(entity).toBe(56);
+    expect(result).toBe(67);
+  });
+
+  test('`options.onCreate` should work with sync mode', (): void => {
+    const onCreate = jest.fn((currentEntity: number, oldEntity: number): number => {
+      void oldEntity;
+      return currentEntity + 5;
+    });
+
+    const gen = reducerWithYieldCallback(1);
+    const [entity, result] = generateEntity(1, gen, { onCreate });
+
+    expect(entity).toBe(1126);
+    expect(entity).toBe(result);
+    expect(onCreate).toHaveBeenCalledTimes(3);
+    expect(onCreate).toHaveBeenNthCalledWith(1, 11, 1);
+    expect(onCreate).toHaveBeenNthCalledWith(2, 116, 16);
+    expect(onCreate).toHaveBeenNthCalledWith(3, 1121, 121);
+  });
+
+  test('`options.onCreate` should work with async mode', async (): Promise<void> => {
+    const onCreate = jest.fn((currentEntity: number, oldEntity: number): number => {
+      void oldEntity;
+      return currentEntity + 5;
+    });
+
+    const gen = reducerWithYieldAsyncCallback(1);
+    const [entity, result] = await generateEntity(1, gen, { onCreate });
+
+    expect(entity).toBe(1126);
+    expect(entity).toBe(result);
+    expect(onCreate).toHaveBeenCalledTimes(3);
+    expect(onCreate).toHaveBeenNthCalledWith(1, 11, 1);
+    expect(onCreate).toHaveBeenNthCalledWith(2, 116, 16);
+    expect(onCreate).toHaveBeenNthCalledWith(3, 1121, 121);
+  });
+
+  test('`options.onYield` should work with sync mode', (): void => {
+    const onYield = jest.fn((currentEntity: number, oldEntity: number): number => {
+      void oldEntity;
+      return currentEntity + 5;
+    });
+
+    const gen = reducerWithYieldCallback(1);
+    const [entity, result] = generateEntity(1, gen, { onYield });
+
+    expect(entity).toBe(1126);
+    expect(entity).toBe(result);
+    expect(onYield).toHaveBeenCalledTimes(3);
+    expect(onYield).toHaveBeenNthCalledWith(1, 11, 1);
+    expect(onYield).toHaveBeenNthCalledWith(2, 116, 16);
+    expect(onYield).toHaveBeenNthCalledWith(3, 1121, 121);
+  });
+
+  test('`options.onYield` should work with async mode', async (): Promise<void> => {
+    const onYield = jest.fn((currentEntity: number, oldEntity: number): number => {
+      void oldEntity;
+      return currentEntity + 5;
+    });
+
+    const gen = reducerWithYieldAsyncCallback(1);
+    const [entity, result] = await generateEntity(1, gen, { onYield });
+
+    expect(entity).toBe(1126);
+    expect(entity).toBe(result);
+    expect(onYield).toHaveBeenCalledTimes(3);
+    expect(onYield).toHaveBeenNthCalledWith(1, 11, 1);
+    expect(onYield).toHaveBeenNthCalledWith(2, 116, 16);
+    expect(onYield).toHaveBeenNthCalledWith(3, 1121, 121);
   });
 });

@@ -8,37 +8,46 @@ import {
   EntityReducer,
   EntityReducerMap,
   InferableEntityUseCase,
+  Promisable,
   ReducerKeys,
 } from '@/types';
 
-export interface CreateEntityReducersOwnOptions<T, TOptions extends object> extends Omit<
-  GenerateEntityOptions<T, unknown, unknown>,
-  'store'
-> {
+export interface CreateEntityReducersOwnOptions<
+  T,
+  TOptions extends object,
+  TResult = unknown,
+  TNewResult = TResult,
+> extends GenerateEntityOptions<T, TResult, TNewResult> {
   options?: TOptions;
 
-  onReturn?(result: unknown): unknown;
+  onReturn?(result: TResult): TNewResult;
 }
 
 export type CreateEntityReducersOptions<T, TOptions extends object> = TOptions &
   CreateEntityReducersOwnOptions<T, TOptions>;
 
-export type SmoothedEntityReducer<T, TReducer extends EntityReducer<T>> = TReducer extends (
+export type FlattenedEntityReducer<T, TReducer extends EntityReducer<T>> = TReducer extends (
   // 不能使用 `entity: T`， 因为 `TEntity` 不完全等于 `T`
   entity: infer TEntity,
   ...args: infer TArgs
 ) => infer TReturn
-  ? TReturn extends EntityGenerator<TEntity, infer TResult, infer _TYield>
-    ? (entity: TEntity, ...args: TArgs) => EntityGeneratorValues<TEntity, TResult>
-    : TReturn extends
-          | AsyncEntityGenerator<TEntity, infer TResult, infer _TYield>
-          | AsyncEntityCallbackGenerator<TEntity, infer TResult, infer _TYield>
-      ? (entity: TEntity, ...args: TArgs) => Promise<EntityGeneratorValues<TEntity, TResult>>
-      : TReducer
+  ? /**
+     * 以下关于 `T` 的使用解释：
+     * 使用 `T` 是因为它为基础类型判断，
+     * 如果使用 `TEntity`，那么在没有 `entity` 参数的情况下（也可以说是 `reducer` 没有任何参数的情况），
+     * `AsyncEntityCallbackGenerator` 会被判定为 `EntityGenerator`。
+     */
+    TReturn extends AsyncEntityGenerator<T, infer TResult>
+    ? (entity: TEntity, ...args: TArgs) => Promise<EntityGeneratorValues<TEntity, TResult>>
+    : TReturn extends EntityGenerator<T, infer TResult>
+      ? (entity: TEntity, ...args: TArgs) => EntityGeneratorValues<TEntity, TResult>
+      : TReturn extends AsyncEntityCallbackGenerator<T, infer TResult>
+        ? (entity: TEntity, ...args: TArgs) => Promisable<EntityGeneratorValues<TEntity, TResult>>
+        : TReducer
   : never;
 
-export type SmoothedEntityReducers<T, TEntityReducers extends EntityReducerMap<T>> = {
-  [K in ReducerKeys<TEntityReducers>]: SmoothedEntityReducer<T, TEntityReducers[K]>;
+export type FlattenedEntityReducers<T, TEntityReducers extends EntityReducerMap<T>> = {
+  [K in ReducerKeys<TEntityReducers>]: FlattenedEntityReducer<T, TEntityReducers[K]>;
 };
 
 export type ScopedEntityReducer<T, TReducer extends EntityReducer<T>> = TReducer extends (
@@ -46,13 +55,14 @@ export type ScopedEntityReducer<T, TReducer extends EntityReducer<T>> = TReducer
   entity: infer TEntity,
   ...args: infer TArgs
 ) => infer TReturn
-  ? TReturn extends EntityGenerator<TEntity, infer TResult, infer _TYield>
-    ? (...args: TArgs) => EntityGeneratorValues<TEntity, TResult>
-    : TReturn extends
-          | AsyncEntityGenerator<TEntity, infer TResult, infer _TYield>
-          | AsyncEntityCallbackGenerator<TEntity, infer TResult, infer _TYield>
-      ? (...args: TArgs) => Promise<EntityGeneratorValues<TEntity, TResult>>
-      : (...args: TArgs) => TReturn
+  ? // 以下关于 `T`的使用，与 `FlattenedEntityReducer` 的注释同理
+    TReturn extends AsyncEntityGenerator<T, infer TResult>
+    ? (...args: TArgs) => Promise<EntityGeneratorValues<TEntity, TResult>>
+    : TReturn extends EntityGenerator<T, infer TResult>
+      ? (...args: TArgs) => EntityGeneratorValues<TEntity, TResult>
+      : TReturn extends AsyncEntityCallbackGenerator<T, infer TResult>
+        ? (...args: TArgs) => Promisable<EntityGeneratorValues<TEntity, TResult>>
+        : (...args: TArgs) => TReturn
   : never;
 
 export type ScopedEntityReducers<T, TEntityReducers extends EntityReducerMap<T>> = {
@@ -64,7 +74,7 @@ export interface EntityReducersCreator {
     T,
     TEntityReducers extends EntityReducerMap<T>,
     TUseCaseOptions extends object = object,
-    TReturnedReducers = SmoothedEntityReducers<T, TEntityReducers>,
+    TReturnedReducers = FlattenedEntityReducers<T, TEntityReducers>,
   >(
     usecase: InferableEntityUseCase<T, TEntityReducers, TUseCaseOptions>,
     options?: CreateEntityReducersOptions<T, TUseCaseOptions>,

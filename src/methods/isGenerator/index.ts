@@ -1,20 +1,11 @@
-export const isGenerator = <T>(target: T, typeSymbol?: symbol): boolean => {
-  const symbols = typeSymbol ? [typeSymbol] : [Symbol.iterator, Symbol.asyncIterator];
+import { getGeneratorType } from '../getGeneratorType';
 
-  for (const key of symbols) {
-    const iterator = target?.[key as keyof T];
+export const isGenerator = <T>(target: T, targetType?: symbol): boolean => {
+  const type = getGeneratorType(target);
 
-    if (typeof iterator !== 'function') {
-      continue;
-    }
-
-    const generator = iterator.call(target);
-
-    // 判断 `iterator` 返回的 `generator` 是否为自身，这是 `generator` 的特性
-    if (generator === target) {
-      return true;
-    }
+  if (typeof targetType === 'undefined') {
+    return type !== null;
   }
 
-  return false;
+  return type === targetType;
 };

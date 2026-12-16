@@ -1,34 +1,45 @@
 import { createEntity } from '../createEntity';
+import { getGeneratorType } from '../getGeneratorType';
 import { isGenerator } from '../isGenerator';
 import { EntityGeneratorHandler, GenerateEntityOptions } from './types';
 import { EntityStore } from '@/classes/EntityStore';
-import { AsyncEntityGenerator, EntityGenerator, EntityGeneratorValues, YieldEntityCallback } from '@/types';
+import {
+  AsyncEntityCallbackGenerator,
+  AsyncEntityGenerator,
+  EntityCallback,
+  EntityGenerator,
+  EntityGeneratorValues,
+  Yield,
+  YieldAsyncableCallback,
+} from '@/types';
 
 export const generateEntity = (<T, TResult, TReturn = EntityGeneratorValues<T, TResult>>(
-  generator: EntityGenerator<T, TResult> | AsyncEntityGenerator<T, TResult>,
+  entity: T | EntityStore<T>,
+  generator: EntityGenerator<T, TResult> | AsyncEntityGenerator<T, TResult> | AsyncEntityCallbackGenerator<T, TResult>,
   options: GenerateEntityOptions<T, TResult, TReturn> = {},
 ): TReturn | Promise<TReturn> => {
+  const isStore = entity instanceof EntityStore;
+  const store = isStore ? entity : new EntityStore(entity);
   const results: TResult[] = [];
   const isAsync = isGenerator(generator, Symbol.asyncIterator);
 
   const {
-    store = new EntityStore(void 0 as T),
-    onCreate = (newEntity: T, oldEntity: T): T => {
+    onCreate = (newEntity: Yield<T>, oldEntity: T): T => {
       return createEntity(oldEntity, newEntity);
     },
-    onYield = (entity: T): T => {
-      return entity;
+    onYield = (newEntity: T): T => {
+      return newEntity;
     },
-    onGenerate = (entity: T, result: TResult): EntityGeneratorValues<T, TResult> => {
-      return [entity, result] as EntityGeneratorValues<T, TResult>;
+    onGenerate = (newEntity: T, result: TResult): TReturn => {
+      return [newEntity, result] as TReturn;
     },
   } = options;
 
   const generate = async (): Promise<EntityGeneratorValues<T, TResult>> => {
     for (;;) {
       const ret = generator.next(store.value);
-      const syncRet = ret as IteratorResult<T | YieldEntityCallback<T>, TResult>;
-      const asyncRet = ret as Promise<IteratorResult<T | YieldEntityCallback<T>, TResult>>;
+      const syncRet = ret as IteratorResult<T | EntityCallback<T>, TResult>;
+      const asyncRet = ret as Promise<IteratorResult<T | EntityCallback<T>, TResult>>;
       const { value, done } = isAsync ? await asyncRet : syncRet;
       const { value: currentEntity } = store;
 
@@ -37,33 +48,55 @@ export const generateEntity = (<T, TResult, TReturn = EntityGeneratorValues<T, T
         return [currentEntity, value];
       }
 
-      let newEntity = value as T;
+      let partialEntity = value as Yield<T>;
+      const isCallbackFn = typeof value === 'function';
 
-      if (typeof value === 'function') {
-        newEntity = (value as YieldEntityCallback<T>)(currentEntity);
+      callbackBlock: if (isCallbackFn) {
+        const callbackReturn = (value as YieldAsyncableCallback<T>)(currentEntity);
 
-        if (newEntity instanceof Promise) {
-          newEntity = await newEntity;
+        // `AsyncEntityCallback` 模式
+        if (callbackReturn instanceof Promise) {
+          partialEntity = await callbackReturn;
+          break callbackBlock;
         }
+
+        const callbackGeneratorType = getGeneratorType(callbackReturn);
+
+        // `EntityCallback` 模式
+        if (callbackGeneratorType === null) {
+          partialEntity = callbackReturn as T;
+          break callbackBlock;
+        }
+
+        const nextOptions: GenerateEntityOptions<T, void> = { onCreate, onYield };
+
+        // `EntityGeneratorCallback` 模式
+        if (callbackGeneratorType === Symbol.iterator) {
+          generateEntity(store, callbackReturn as EntityGenerator<T>, nextOptions);
+          continue;
+        }
+
+        // `AsyncEntityGeneratorCallback` 模式
+        await generateEntity(store, callbackReturn as AsyncEntityGenerator<T>, nextOptions);
+        continue;
       }
 
       // 上面有 `promise`，不能直接用 `currentEntity`
       const { value: oldEntity } = store;
+      const createdEntity = onCreate(partialEntity, oldEntity);
+      const yieldedEntity = onYield(createdEntity, oldEntity);
 
-      newEntity = onCreate(newEntity, oldEntity);
-      newEntity = onYield(newEntity, oldEntity);
-
-      store.setValue(newEntity);
+      store.setValue(yieldedEntity);
     }
   };
 
   const promise = generate();
 
   if (results.length > 0) {
-    return onGenerate(store.value, results[0]) as TReturn;
+    return onGenerate(store.value, results[0]);
   }
 
-  return promise.then(([entity, result]: EntityGeneratorValues<T, TResult>): TReturn => {
-    return onGenerate(entity, result) as TReturn;
+  return promise.then(([newEntity, result]: EntityGeneratorValues<T, TResult>): TReturn => {
+    return onGenerate(newEntity, result) as TReturn;
   });
 }) as EntityGeneratorHandler;

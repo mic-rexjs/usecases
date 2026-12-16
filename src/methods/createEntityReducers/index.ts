@@ -3,8 +3,8 @@ import { isGenerator } from '../isGenerator';
 import {
   CreateEntityReducersOptions,
   EntityReducersCreator,
+  FlattenedEntityReducers,
   ScopedEntityReducers,
-  SmoothedEntityReducers,
 } from './types';
 import { EntityStore } from '@/classes/EntityStore';
 import { EntityGenerator, EntityReducer, EntityReducerMap, EntityUseCase, ReducerKeys, RestArguments } from '@/types';
@@ -15,7 +15,7 @@ export const createEntityReducers: EntityReducersCreator = <
   TEntityReducers extends EntityReducerMap<T>,
   TUseCaseOptions extends object,
   TUseCase extends EntityUseCase<T, TEntityReducers, TUseCaseOptions>,
-  TReturnedReducers = SmoothedEntityReducers<T, TEntityReducers> | ScopedEntityReducers<T, TEntityReducers>,
+  TReturnedReducers = FlattenedEntityReducers<T, TEntityReducers> | ScopedEntityReducers<T, TEntityReducers>,
 >(
   arg1: T | EntityStore<T> | TUseCase,
   arg2?: TUseCase | CreateEntityReducersOptions<T, TUseCaseOptions>,
@@ -62,15 +62,18 @@ export const createEntityReducers: EntityReducersCreator = <
         return onReturn(ret) as TResult;
       }
 
-      return generateEntity(ret as EntityGenerator<T, TResult>, {
-        store,
+      return generateEntity(store, ret as EntityGenerator<T, TResult>, {
         onCreate,
         onYield(newEntity: T, oldEntity: T): T {
           let entity = newEntity;
 
           if (reducer !== setEntity) {
             // `setEntity` 不一定会有 `yeild`
-            [, entity] = generateEntity(setEntity(oldEntity, newEntity));
+            [, entity] = generateEntity(
+              // 这里不用 `store`，因为当前 `onYield` 之后，会再调用 `store.setValue()`
+              oldEntity,
+              setEntity(oldEntity, newEntity),
+            );
           }
 
           return onYield(entity, oldEntity);

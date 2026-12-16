@@ -1,10 +1,15 @@
 import { EntityStore } from '@/classes/EntityStore';
-import { AsyncEntityGenerator, EntityGenerator, EntityGeneratorValues } from '@/types';
+import {
+  AsyncEntityCallbackGenerator,
+  AsyncEntityGenerator,
+  EntityGenerator,
+  EntityGeneratorValues,
+  Promisable,
+  Yield,
+} from '@/types';
 
 export interface GenerateEntityOptions<T, TResult, TReturn = EntityGeneratorValues<T, TResult>> {
-  store?: EntityStore<T>;
-
-  onCreate?(newEntity: T, oldEntity: T): T;
+  onCreate?(newEntity: Yield<T>, oldEntity: T): T;
 
   onYield?(newEntity: T, oldEntity: T): T;
 
@@ -12,13 +17,21 @@ export interface GenerateEntityOptions<T, TResult, TReturn = EntityGeneratorValu
 }
 
 export interface EntityGeneratorHandler {
-  <T, TResult, TReturn = EntityGeneratorValues<T, TResult>>(
-    generator: AsyncEntityGenerator<T, TResult>,
-    options?: GenerateEntityOptions<T, TResult, TReturn>,
-  ): Promise<TReturn>;
-
-  <T, TResult, TReturn = EntityGeneratorValues<T, TResult>>(
+  <T, TResult = Yield<T> | void, TReturn = EntityGeneratorValues<T, TResult>>(
+    entity: T | EntityStore<T>,
     generator: EntityGenerator<T, TResult>,
     options?: GenerateEntityOptions<T, TResult, TReturn>,
   ): TReturn;
+
+  <T, TResult = Yield<T> | void, TReturn = EntityGeneratorValues<T, TResult>>(
+    entity: T | EntityStore<T>,
+    generator: AsyncEntityCallbackGenerator<T, TResult>,
+    options?: GenerateEntityOptions<T, TResult, TReturn>,
+  ): Promisable<TReturn>;
+
+  <T, TResult = Yield<T> | void, TReturn = EntityGeneratorValues<T, TResult>>(
+    entity: T | EntityStore<T>,
+    generator: AsyncEntityGenerator<T, TResult>,
+    options?: GenerateEntityOptions<T, TResult, TReturn>,
+  ): Promise<TReturn>;
 }
