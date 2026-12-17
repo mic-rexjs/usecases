@@ -57,21 +57,35 @@ const reducerWithYieldIterator = function* (entity: number): EntityGenerator<num
 };
 
 const reducerWithYieldSyncGeneratorCallback = function* (entity: number): EntityGenerator<number, number> {
-  yield entity + 50;
+  yield entity + 1;
 
   yield function* (currentEntity: number): EntityGenerator<number, void> {
-    const e = yield currentEntity + 100;
+    yield currentEntity + 2;
 
-    yield e + 100;
+    const newEntity1 = yield (e: number): number => {
+      return e + 3;
+    };
+
+    yield newEntity1 + 4;
+
+    const newEntity2 = yield function* (e1: number): EntityGenerator<number, void> {
+      yield e1 + 5;
+
+      yield (e2: number): number => {
+        return e2 + 6;
+      };
+    };
+
+    yield newEntity2 + 7;
   };
 
   const newEntity = yield function* (currentEntity: number): EntityGenerator<number, void> {
-    const e = yield currentEntity + 1000;
+    const e = yield currentEntity + 8;
 
-    yield e + 1000;
+    yield e + 9;
   };
 
-  return newEntity + 500;
+  return newEntity + 10;
 };
 
 const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
@@ -82,35 +96,56 @@ const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
 
   let newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
     // 这里是异步
-    const e = yield currentEntity + 2;
+    yield currentEntity + 2;
+
+    yield async function* (e: number): AsyncEntityGenerator<number, void> {
+      // 这里是异步
+      const e1 = yield e + 3;
+
+      // 这里是异步
+      yield e1 + 4;
+    };
+
+    const e1 = yield function* (e: number): EntityGenerator<number, void> {
+      // 这里是异步
+      const e2 = yield e + 5;
+
+      // 这里是同步
+      yield e2 + 6;
+
+      // 这里是同步
+      yield (e3: number): number => {
+        return e3 + 7;
+      };
+    };
 
     // 这里是异步
-    yield e + 3;
+    yield e1 + 8;
   };
 
   // 这里是异步，因为紧跟着 `yield async`
-  newEntity = yield newEntity + 4;
+  newEntity = yield newEntity + 9;
 
   // 这里是同步
-  yield newEntity + 5;
+  yield newEntity + 10;
 
   yield function* (currentEntity: number): EntityGenerator<number, void> {
     // 这里是同步
-    const e = yield currentEntity + 6;
+    const e = yield currentEntity + 11;
 
     // 这里是同步
-    yield e + 7;
+    yield e + 12;
   };
 
   newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
     // 这里是异步
-    const e = yield currentEntity + 8;
+    const e = yield currentEntity + 13;
 
     // 这里是异步
-    yield e + 9;
+    yield e + 14;
   };
 
-  return newEntity + 10;
+  return newEntity + 15;
 };
 
 const reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator = async function* (
@@ -216,11 +251,27 @@ describe('generateEntity', (): void => {
   });
 
   test('check `values` with yield sync generator callback', (): void => {
-    const gen = reducerWithYieldSyncGeneratorCallback(1);
-    const [entity, result] = generateEntity(1, gen);
+    const onYield = jest.fn((newValue: number, oldValue: number): number => {
+      void oldValue;
+      return newValue;
+    });
 
-    expect(entity).toBe(2251);
-    expect(result).toBe(2751);
+    const gen = reducerWithYieldSyncGeneratorCallback(1);
+    const [entity, result] = generateEntity(1, gen, { onYield });
+
+    expect(onYield).toHaveBeenCalledTimes(9);
+    expect(onYield).toHaveBeenNthCalledWith(1, 2, 1);
+    expect(onYield).toHaveBeenNthCalledWith(2, 4, 2);
+    expect(onYield).toHaveBeenNthCalledWith(3, 7, 4);
+    expect(onYield).toHaveBeenNthCalledWith(4, 11, 7);
+    expect(onYield).toHaveBeenNthCalledWith(5, 16, 11);
+    expect(onYield).toHaveBeenNthCalledWith(6, 22, 16);
+    expect(onYield).toHaveBeenNthCalledWith(7, 29, 22);
+    expect(onYield).toHaveBeenNthCalledWith(8, 37, 29);
+    expect(onYield).toHaveBeenNthCalledWith(9, 46, 37);
+
+    expect(entity).toBe(46);
+    expect(result).toBe(56);
   });
 
   test('check `values` with yield async entity generator callback in sync generator', async (): Promise<void> => {
@@ -257,18 +308,24 @@ describe('generateEntity', (): void => {
       },
     });
 
-    expect(onYield).toHaveBeenCalledTimes(9);
+    expect(onYield).toHaveBeenCalledTimes(14);
     expect(onYield).toHaveBeenNthCalledWith(1, 2, false);
     expect(onYield).toHaveBeenNthCalledWith(2, 4, true);
     expect(onYield).toHaveBeenNthCalledWith(3, 7, true);
     expect(onYield).toHaveBeenNthCalledWith(4, 11, true);
-    expect(onYield).toHaveBeenNthCalledWith(5, 16, false);
+    expect(onYield).toHaveBeenNthCalledWith(5, 16, true);
     expect(onYield).toHaveBeenNthCalledWith(6, 22, false);
     expect(onYield).toHaveBeenNthCalledWith(7, 29, false);
     expect(onYield).toHaveBeenNthCalledWith(8, 37, true);
     expect(onYield).toHaveBeenNthCalledWith(9, 46, true);
-    expect(entity).toBe(46);
-    expect(result).toBe(56);
+    expect(onYield).toHaveBeenNthCalledWith(10, 56, false);
+    expect(onYield).toHaveBeenNthCalledWith(11, 67, false);
+    expect(onYield).toHaveBeenNthCalledWith(12, 79, false);
+    expect(onYield).toHaveBeenNthCalledWith(13, 92, true);
+    expect(onYield).toHaveBeenNthCalledWith(14, 106, true);
+
+    expect(entity).toBe(106);
+    expect(result).toBe(121);
   });
 
   test('check `values` with yield async entity generator callback in async generator', async (): Promise<void> => {
