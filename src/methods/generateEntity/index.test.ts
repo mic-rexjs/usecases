@@ -107,7 +107,7 @@ const asyncEntityCallbackGeneratorFullTestReducer = function* (
     };
 
     const e1 = yield function* (e: number): EntityGenerator<number, void> {
-      // 这里是异步，因为上面是跟着 `async generator`，所有 `yield`之后， 还有异步的 `done()` 要执行
+      // 备注1：这里是异步，因为上面是跟着 `async generator`，所有 `yield`之后， 还有异步的 `done()` 要执行
       const e2 = yield e + 5;
 
       // 这里是同步
@@ -123,7 +123,7 @@ const asyncEntityCallbackGeneratorFullTestReducer = function* (
     yield e1 + 8;
   };
 
-  // 这里是异步，因为紧跟着 `yield async`
+  // 这里是异步，见 “备注1”
   newEntity = yield newEntity + 9;
 
   // 这里是同步
@@ -146,7 +146,7 @@ const asyncEntityCallbackGeneratorFullTestReducer = function* (
   };
 
   newEntity = yield function* (): AsyncEntityCallbackGenerator<number, void> {
-    // 这里是异步
+    // 这里是异步，见 “备注1”
     let e1 = yield async (e: number): Promise<number> => {
       return await Promise.resolve(e + 15);
     };
