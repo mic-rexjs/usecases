@@ -56,7 +56,7 @@ const reducerWithYieldIterator = function* (entity: number): EntityGenerator<num
   return value + 500;
 };
 
-const reducerWithYieldSyncGeneratorCallback = function* (entity: number): EntityGenerator<number, number> {
+const entityGeneratorFullTestReducer = function* (entity: number): EntityGenerator<number, number> {
   yield entity + 1;
 
   yield function* (currentEntity: number): EntityGenerator<number, void> {
@@ -88,7 +88,7 @@ const reducerWithYieldSyncGeneratorCallback = function* (entity: number): Entity
   return newEntity + 10;
 };
 
-const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
+const asyncEntityCallbackGeneratorFullTestReducer = function* (
   entity: number,
 ): AsyncEntityCallbackGenerator<number, number> {
   // 这里是同步
@@ -107,7 +107,7 @@ const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
     };
 
     const e1 = yield function* (e: number): EntityGenerator<number, void> {
-      // 这里是异步
+      // 这里是异步，因为上面是跟着 `async generator`，所有 `yield`之后， 还有异步的 `done()` 要执行
       const e2 = yield e + 5;
 
       // 这里是同步
@@ -137,7 +137,7 @@ const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
     yield e + 12;
   };
 
-  newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
+  yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
     // 这里是异步
     const e = yield currentEntity + 13;
 
@@ -145,12 +145,23 @@ const reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator = function* (
     yield e + 14;
   };
 
-  return newEntity + 15;
+  newEntity = yield function* (): AsyncEntityCallbackGenerator<number, void> {
+    // 这里是异步
+    let e1 = yield async (e: number): Promise<number> => {
+      return await Promise.resolve(e + 15);
+    };
+
+    // 这里是同步，因为上面不是 `async generator`，`yield` 之后，没有需要等待异步的 `done()`
+    e1 = yield e1 + 16;
+
+    // 这里是同步
+    yield e1 + 17;
+  };
+
+  return newEntity + 18;
 };
 
-const reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator = async function* (
-  entity: number,
-): AsyncEntityGenerator<number, number> {
+const asyncEntityGeneratorFullTestReducer = async function* (entity: number): AsyncEntityGenerator<number, number> {
   yield entity + 1;
 
   let newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
@@ -172,10 +183,12 @@ const reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator = async funct
     yield e + 8;
   };
 
-  newEntity = yield async function* (currentEntity: number): AsyncEntityGenerator<number, void> {
-    const e = yield currentEntity + 9;
+  newEntity = yield function* (): AsyncEntityCallbackGenerator<number, void> {
+    const e1 = yield async (e: number): Promise<number> => {
+      return await Promise.resolve(e + 9);
+    };
 
-    yield e + 10;
+    yield e1 + 10;
   };
 
   return newEntity + 11;
@@ -250,13 +263,13 @@ describe('generateEntity', (): void => {
     expect(result).toBe(1661);
   });
 
-  test('check `values` with yield sync generator callback', (): void => {
+  test('full test for entity generator', (): void => {
     const onYield = jest.fn((newValue: number, oldValue: number): number => {
       void oldValue;
       return newValue;
     });
 
-    const gen = reducerWithYieldSyncGeneratorCallback(1);
+    const gen = entityGeneratorFullTestReducer(1);
     const [entity, result] = generateEntity(1, gen, { onYield });
 
     expect(onYield).toHaveBeenCalledTimes(9);
@@ -274,11 +287,11 @@ describe('generateEntity', (): void => {
     expect(result).toBe(56);
   });
 
-  test('check `values` with yield async entity generator callback in sync generator', async (): Promise<void> => {
+  test('full test for async entity callback generator', async (): Promise<void> => {
     let resetPromise: Promise<void> | null = null;
     let isAfterAsync = false;
 
-    const gen = reducerWithYieldAsyncEntityGeneratorCallbackInSyncGenerator(1);
+    const gen = asyncEntityCallbackGeneratorFullTestReducer(1);
 
     const resetAsyncTag = async (): Promise<void> => {
       if (resetPromise !== null) {
@@ -308,7 +321,7 @@ describe('generateEntity', (): void => {
       },
     });
 
-    expect(onYield).toHaveBeenCalledTimes(14);
+    expect(onYield).toHaveBeenCalledTimes(17);
     expect(onYield).toHaveBeenNthCalledWith(1, 2, false);
     expect(onYield).toHaveBeenNthCalledWith(2, 4, true);
     expect(onYield).toHaveBeenNthCalledWith(3, 7, true);
@@ -323,16 +336,19 @@ describe('generateEntity', (): void => {
     expect(onYield).toHaveBeenNthCalledWith(12, 79, false);
     expect(onYield).toHaveBeenNthCalledWith(13, 92, true);
     expect(onYield).toHaveBeenNthCalledWith(14, 106, true);
+    expect(onYield).toHaveBeenNthCalledWith(15, 121, true);
+    expect(onYield).toHaveBeenNthCalledWith(16, 137, false);
+    expect(onYield).toHaveBeenNthCalledWith(17, 154, false);
 
-    expect(entity).toBe(106);
-    expect(result).toBe(121);
+    expect(entity).toBe(154);
+    expect(result).toBe(172);
   });
 
-  test('check `values` with yield async entity generator callback in async generator', async (): Promise<void> => {
+  test('full test for async entity generator', async (): Promise<void> => {
     let resetPromise: Promise<void> | null = null;
     let isAfterAsync = true;
 
-    const gen = reducerWithYieldAsyncEntityGeneratorCallbackInAsyncGenerator(1);
+    const gen = asyncEntityGeneratorFullTestReducer(1);
 
     const resetAsyncTag = async (): Promise<void> => {
       if (resetPromise !== null) {
@@ -372,7 +388,7 @@ describe('generateEntity', (): void => {
     expect(onYield).toHaveBeenNthCalledWith(7, 29, false);
     expect(onYield).toHaveBeenNthCalledWith(8, 37, false);
     expect(onYield).toHaveBeenNthCalledWith(9, 46, true);
-    expect(onYield).toHaveBeenNthCalledWith(10, 56, true);
+    expect(onYield).toHaveBeenNthCalledWith(10, 56, false);
     expect(entity).toBe(56);
     expect(result).toBe(67);
   });

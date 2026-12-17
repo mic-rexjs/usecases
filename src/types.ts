@@ -80,15 +80,26 @@ export interface AsyncEntityGeneratorCallback<T> {
   (entity: T): AsyncEntityGenerator<T, void>;
 }
 
+export interface AsyncEntityCallbackGeneratorCallback<T> {
+  (entity: T): AsyncEntityCallbackGenerator<T, void>;
+}
+
 export type YieldCallback<T> = EntityCallback<T> | EntityGeneratorCallback<T>;
 
-export type YieldAsyncCallback<T> = AsyncEntityCallback<T> | AsyncEntityGeneratorCallback<T>;
+export type YieldAsyncCallback<T> =
+  | AsyncEntityCallback<T>
+  | AsyncEntityGeneratorCallback<T>
+  | AsyncEntityCallbackGeneratorCallback<T>;
 
 export type YieldAsyncableCallback<T> = YieldCallback<T> | YieldAsyncCallback<T>;
 
 export type EntityIteratorResultValue<T> = Yield<T> | YieldCallback<T>;
 
 export type AsyncEntityIteratorResultValue<T> = Yield<T> | YieldAsyncableCallback<T>;
+
+export type EntityIteratorResult<T, TReturn> = IteratorResult<EntityIteratorResultValue<T>, TReturn>;
+
+export type AsyncEntityIteratorResult<T, TReturn> = IteratorResult<AsyncEntityIteratorResultValue<T>, TReturn>;
 
 export interface EntityGenerator<T, TResult = Yield<T> | void> extends Generator<
   EntityIteratorResultValue<T>,
